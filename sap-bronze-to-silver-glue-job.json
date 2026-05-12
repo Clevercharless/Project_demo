@@ -1,0 +1,47 @@
+{
+	"jobConfig": {
+		"name": "sap-bronze-to-silver-glue-job",
+		"description": "",
+		"role": "arn:aws:iam::258049577549:role/GlueETLRole-Sowmya",
+		"command": "glueetl",
+		"version": "5.1",
+		"runtime": null,
+		"workerType": "G.1X",
+		"numberOfWorkers": 2,
+		"maxCapacity": 2,
+		"jobRunQueuingEnabled": false,
+		"maxRetries": 0,
+		"timeout": 480,
+		"maxConcurrentRuns": 1,
+		"security": "none",
+		"scriptName": "sap-bronze-to-silver-glue-job.py",
+		"scriptLocation": "s3://aws-glue-assets-258049577549-eu-north-1/scripts/",
+		"language": "python-3",
+		"spark": true,
+		"sparkConfiguration": "standard",
+		"jobParameters": [
+			{
+				"key": "--conf",
+				"value": "spark.eventLog.rolling.enabled=true",
+				"existing": false
+			}
+		],
+		"tags": [],
+		"jobMode": "DEVELOPER_MODE",
+		"createdOn": "2026-04-24T06:27:20.208Z",
+		"developerMode": true,
+		"connectionsList": [],
+		"temporaryDirectory": "s3://aws-glue-assets-258049577549-eu-north-1/temporary/",
+		"logging": true,
+		"glueHiveMetastore": true,
+		"etlAutoTuning": true,
+		"metrics": true,
+		"observabilityMetrics": true,
+		"bookmark": "job-bookmark-disable",
+		"sparkPath": "s3://aws-glue-assets-258049577549-eu-north-1/sparkHistoryLogs/",
+		"maintenanceWindow": null
+	},
+	"hasBeenSaved": false,
+	"usageProfileName": null,
+	"script": "from pyspark.sql import SparkSession\r\nfrom pyspark.sql.functions import col\r\n\r\nspark = SparkSession.builder.appName(\"Bronze_to_Silver\").getOrCreate()\r\n\r\n# ==============================\r\n# S3 PATHS\r\n# ==============================\r\nBASE_PATH = \"s3://etl-pipeline-sowmya-002/raw/source_layer/\"\r\nOUTPUT_PATH = \"s3://etl-pipeline-sowmya-002/processed/\"\r\n\r\n# ==============================\r\n# KNA1 → DIM CUSTOMER\r\n# ==============================\r\nkna1 = spark.read.option(\"header\", \"false\").option(\"inferSchema\", \"true\") \\\r\n    .csv(BASE_PATH + \"kna1/\")\r\n\r\nkna1 = kna1.toDF(\r\n    \"kunnr\", \"name1\", \"land1\", \"regio\", \"ort01\",\r\n    \"customer_status\", \"last_updated_date\"\r\n)\r\n\r\nkna1 = kna1.dropDuplicates([\"kunnr\"])\r\n\r\nkna1.write.mode(\"overwrite\").parquet(OUTPUT_PATH + \"dim_customer/\")\r\n\r\n# ==============================\r\n# KNVV\r\n# ==============================\r\nknvv = spark.read.option(\"header\", \"false\").option(\"inferSchema\", \"true\") \\\r\n    .csv(BASE_PATH + \"knvv/\")\r\n\r\nknvv = knvv.toDF(\r\n    \"kunnr\", \"vkorg\", \"vtweg\", \"spart\",\r\n    \"kdgrp\", \"channel_status\", \"last_updated_date\"\r\n)\r\n\r\nknvv = knvv.dropDuplicates([\"kunnr\", \"vkorg\", \"vtweg\"])\r\n\r\nknvv.write.mode(\"overwrite\").parquet(OUTPUT_PATH + \"dim_sales_area/\")\r\n\r\n# ==============================\r\n# MARA → DIM PRODUCT\r\n# ==============================\r\nmara = spark.read.option(\"header\", \"false\").option(\"inferSchema\", \"true\") \\\r\n    .csv(BASE_PATH + \"mara/\")\r\n\r\nmara = mara.toDF(\r\n    \"matnr\", \"mtart\", \"matkl\", \"brand\",\r\n    \"product_status\", \"unit_price\", \"last_updated_date\"\r\n)\r\n\r\nmara = mara.dropDuplicates([\"matnr\"])\r\n\r\nmara.write.mode(\"overwrite\").parquet(OUTPUT_PATH + \"dim_product/\")\r\n\r\n# ==============================\r\n# VBAK → FACT ORDER HEADER\r\n# ==============================\r\nvbak = spark.read.option(\"header\", \"false\").option(\"inferSchema\", \"true\") \\\r\n    .csv(BASE_PATH + \"vbak/\")\r\n\r\nvbak = vbak.toDF(\r\n    \"vbeln\", \"erdat\", \"kunnr\", \"vkorg\",\r\n    \"vtweg\", \"order_status\", \"last_updated_date\"\r\n)\r\n\r\nvbak = vbak.dropDuplicates([\"vbeln\"])\r\n\r\nvbak.write.mode(\"overwrite\").parquet(OUTPUT_PATH + \"fact_order_header/\")\r\n\r\n# ==============================\r\n# VBAP → FACT ORDER ITEM\r\n# ==============================\r\nvbap = spark.read.option(\"header\", \"false\").option(\"inferSchema\", \"true\") \\\r\n    .csv(BASE_PATH + \"vbap/\")\r\n\r\nvbap = vbap.toDF(\r\n    \"vbeln\", \"posnr\", \"matnr\", \"kwmeng\",\r\n    \"netwr\", \"delivered_qty\", \"pending_qty\",\r\n    \"item_status\", \"last_updated_date\"\r\n)\r\n\r\nvbap = vbap.dropDuplicates([\"vbeln\", \"posnr\"])\r\n\r\nvbap.write.mode(\"overwrite\").parquet(OUTPUT_PATH + \"fact_order_item/\")\r\n\r\n# ==============================\r\n# VBRP → FACT BILLING\r\n# ==============================\r\nvbrp = spark.read.option(\"header\", \"false\").option(\"inferSchema\", \"true\") \\\r\n    .csv(BASE_PATH + \"vbrp/\")\r\n\r\nvbrp = vbrp.toDF(\r\n    \"vbeln\", \"matnr\", \"fkimg\", \"netwr\",\r\n    \"billing_status\", \"paid_amount\",\r\n    \"balance_amount\", \"last_updated_date\"\r\n)\r\n\r\nvbrp = vbrp.dropDuplicates([\"vbeln\", \"matnr\"])\r\n\r\nvbrp.write.mode(\"overwrite\").parquet(OUTPUT_PATH + \"fact_billing/\")\r\n\r\nprint(\"🔥 Bronze → Silver Completed 🔥\")"
+}
